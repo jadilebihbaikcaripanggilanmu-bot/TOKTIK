@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Auto Snake Live Generator</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="app">
+    <section class="stage-wrap">
+      <canvas id="game" width="720" height="1280" aria-label="Auto Snake Live Canvas"></canvas>
+    </section>
+
+    <aside id="panel" class="panel">
+      <div class="panel-head">
+        <h1>Auto Snake Live</h1>
+        <p>Mode 9:16 untuk TikTok Live / Reels / OBS.</p>
+      </div>
+
+      <div class="grid2">
+        <button data-preset="row">1 Row Sweep</button>
+        <button data-preset="column">2 Column Sweep</button>
+        <button data-preset="spiralIn">3 Spiral In</button>
+        <button data-preset="spiralOut">4 Spiral Out</button>
+        <button data-preset="wave">5 Wave</button>
+        <button id="resetBtn">Reset</button>
+      </div>
+
+      <label>
+        Kecepatan dasar
+        <input id="speedRange" type="range" min="4" max="18" step="1" value="8">
+      </label>
+
+      <label>
+        Tema warna
+        <select id="themeSelect">
+          <option value="neon">Neon Lime</option>
+          <option value="cyan">Cyber Cyan</option>
+          <option value="orange">Orange Pop</option>
+          <option value="purple">Purple Glow</option>
+          <option value="retro">Retro Pixel</option>
+        </select>
+      </label>
+
+      <label class="check">
+        <input id="showPath" type="checkbox">
+        Tampilkan garis preset path
+      </label>
+
+      <label class="check">
+        <input id="safeSpawn" type="checkbox" checked>
+        Apple spawn terkontrol
+      </label>
+
+      <div class="help">
+        <b>Shortcut</b><br>
+        1–5 = ganti preset<br>
+        Space = pause/play<br>
+        R = reset<br>
+        H = sembunyikan panel<br>
+        F = fullscreen
+      </div>
+
+      <button id="hideBtn" class="ghost">Hide Panel untuk Live</button>
+    </aside>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
