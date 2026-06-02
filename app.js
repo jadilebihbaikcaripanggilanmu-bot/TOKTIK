@@ -2,10 +2,10 @@
   "use strict";
 
   // ============================================================
-  // AUTO SNAKE LIVE GENERATOR
-  // - 720 x 1280 vertical canvas
-  // - Safe auto-play using preset paths
-  // - Best captured as browser/window source for TikTok Live Studio / OBS
+  // AUTO SNAKE 8x8 RANDOM APPLE
+  // - Grid kecil 8x8, snake lebih compact
+  // - Apple spawn random di cell kosong
+  // - Snake mengikuti Hamiltonian cycle, jadi tetap aman/no crash
   // ============================================================
 
   const canvas = document.getElementById("game");
@@ -14,24 +14,24 @@
   const W = canvas.width;
   const H = canvas.height;
 
-  const COLS = 24;
-  const ROWS = 38;
+  const COLS = 8;
+  const ROWS = 8;
 
   const BOARD = {
-    x: 42,
-    y: 190,
-    cell: 26,
-    gap: 2,
+    x: 72,
+    y: 292,
+    cell: 72,
+    gap: 6,
     get w() { return COLS * this.cell; },
     get h() { return ROWS * this.cell; }
   };
 
   const PRESETS = {
-    row: "ROW SWEEP",
-    column: "COLUMN SWEEP",
-    spiralIn: "SPIRAL IN",
-    spiralOut: "SPIRAL OUT",
-    wave: "WAVE"
+    cycle: "CLASSIC",
+    reverse: "REVERSE",
+    mirrorX: "MIRROR X",
+    mirrorY: "MIRROR Y",
+    shifted: "SHIFTED"
   };
 
   const THEMES = {
@@ -39,7 +39,7 @@
       name: "NEON LIME",
       snake: "#78ff35",
       snake2: "#a7ff63",
-      head: "#c9ff5e",
+      head: "#d8ff82",
       apple: "#ff3e6c",
       apple2: "#ffd166",
       accent: "#78ff35",
@@ -103,25 +103,23 @@
   };
 
   const state = {
-    preset: "row",
+    preset: "cycle",
     path: [],
-    headIndex: 10,
-    length: 8,
-    appleIndex: 30,
+    headPos: 8,          // index di path, bergerak modulo path.length
+    length: 4,
+    applePos: 20,
     score: 0,
     level: 1,
-    baseSpeed: 8,
-    moveEvery: 1000 / 8,
+    baseSpeed: 4,
+    moveEvery: 1000 / 4,
     lastMove: 0,
     paused: false,
     showPath: false,
-    safeSpawn: true,
+    randomApple: true,
     theme: "neon",
     roundFlash: 0,
-    particles: [],
     eatenPulse: 0,
-    pathSwitchPulse: 0,
-    tick: 0
+    particles: []
   };
 
   function clamp(n, min, max) {
@@ -132,8 +130,8 @@
     return Math.floor(Math.random() * (max - min + 1)) + min;
   }
 
-  function lerp(a, b, t) {
-    return a + (b - a) * t;
+  function mod(n, m) {
+    return ((n % m) + m) % m;
   }
 
   function cellToPixel(cell) {
@@ -156,117 +154,61 @@
     if (stroke) c.stroke();
   }
 
-  // -------------------------
-  // Path generators
-  // -------------------------
-
-  function generateRowPath() {
+  // Hamiltonian cycle 8x8:
+  // Mengunjungi semua cell dan kembali adjacent ke awal.
+  // Aman untuk auto snake karena snake selalu mengikuti cycle.
+  function generateCyclePath() {
     const path = [];
-    for (let y = 0; y < ROWS; y++) {
-      if (y % 2 === 0) {
-        for (let x = 0; x < COLS; x++) path.push({ x, y });
+
+    // Top row: left to right
+    for (let x = 0; x < COLS; x++) path.push({ x, y: 0 });
+
+    // Rows 1..7: snake through x 1..7 only
+    for (let y = 1; y < ROWS; y++) {
+      if (y % 2 === 1) {
+        for (let x = COLS - 1; x >= 1; x--) path.push({ x, y });
       } else {
-        for (let x = COLS - 1; x >= 0; x--) path.push({ x, y });
+        for (let x = 1; x < COLS; x++) path.push({ x, y });
       }
     }
-    return path;
+
+    // Return through left column bottom to top, excluding (0,0) already used
+    for (let y = ROWS - 1; y >= 1; y--) path.push({ x: 0, y });
+
+    return path; // length = 64
   }
 
-  function generateColumnPath() {
-    const path = [];
-    for (let x = 0; x < COLS; x++) {
-      if (x % 2 === 0) {
-        for (let y = 0; y < ROWS; y++) path.push({ x, y });
-      } else {
-        for (let y = ROWS - 1; y >= 0; y--) path.push({ x, y });
-      }
-    }
-    return path;
-  }
+  function transformPath(path, preset) {
+    let p = path.map(c => ({ ...c }));
 
-  function generateSpiralPath() {
-    const path = [];
-    let left = 0;
-    let right = COLS - 1;
-    let top = 0;
-    let bottom = ROWS - 1;
-
-    while (left <= right && top <= bottom) {
-      for (let x = left; x <= right; x++) path.push({ x, y: top });
-      top++;
-
-      for (let y = top; y <= bottom; y++) path.push({ x: right, y });
-      right--;
-
-      if (top <= bottom) {
-        for (let x = right; x >= left; x--) path.push({ x, y: bottom });
-        bottom--;
-      }
-
-      if (left <= right) {
-        for (let y = bottom; y >= top; y--) path.push({ x: left, y });
-        left++;
-      }
+    if (preset === "reverse") {
+      p = p.reverse();
     }
 
-    return path;
-  }
-
-  function generateWavePath() {
-    // Similar to row sweep, but starts in the middle and creates a satisfying wave path.
-    const topHalf = [];
-    const bottomHalf = [];
-
-    const mid = Math.floor(ROWS / 2);
-
-    for (let y = mid; y >= 0; y--) {
-      if ((mid - y) % 2 === 0) {
-        for (let x = 0; x < COLS; x++) topHalf.push({ x, y });
-      } else {
-        for (let x = COLS - 1; x >= 0; x--) topHalf.push({ x, y });
-      }
+    if (preset === "mirrorX") {
+      p = p.map(c => ({ x: COLS - 1 - c.x, y: c.y }));
     }
 
-    for (let y = mid + 1; y < ROWS; y++) {
-      if ((y - (mid + 1)) % 2 === 0) {
-        for (let x = COLS - 1; x >= 0; x--) bottomHalf.push({ x, y });
-      } else {
-        for (let x = 0; x < COLS; x++) bottomHalf.push({ x, y });
-      }
+    if (preset === "mirrorY") {
+      p = p.map(c => ({ x: c.x, y: ROWS - 1 - c.y }));
     }
 
-    // If connection is awkward, fall back to row path. This keeps movement clean.
-    const combined = topHalf.concat(bottomHalf);
-    if (!isPathContinuous(combined)) return generateRowPath();
-    return combined;
-  }
-
-  function isPathContinuous(path) {
-    for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1];
-      const b = path[i];
-      const d = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-      if (d !== 1) return false;
+    if (preset === "shifted") {
+      const shift = 15;
+      p = p.slice(shift).concat(p.slice(0, shift));
     }
-    return true;
+
+    return p;
   }
 
   function getPathByPreset(preset) {
-    if (preset === "column") return generateColumnPath();
-    if (preset === "spiralIn") return generateSpiralPath();
-    if (preset === "spiralOut") return generateSpiralPath().reverse();
-    if (preset === "wave") return generateWavePath();
-    return generateRowPath();
+    return transformPath(generateCyclePath(), preset);
   }
-
-  // -------------------------
-  // Game control
-  // -------------------------
 
   function resetGame(keepScore = false) {
     state.path = getPathByPreset(state.preset);
-    state.headIndex = 10;
-    state.length = 8;
+    state.headPos = 8;
+    state.length = 4;
 
     if (!keepScore) {
       state.score = 0;
@@ -275,7 +217,6 @@
 
     state.roundFlash = 1;
     state.eatenPulse = 0;
-    state.pathSwitchPulse = 1;
     spawnApple();
   }
 
@@ -285,87 +226,85 @@
     resetGame(false);
   }
 
-  function getSnakeIndexes() {
-    const indexes = [];
-    const tail = Math.max(0, state.headIndex - state.length + 1);
-    for (let i = state.headIndex; i >= tail; i--) indexes.push(i);
-    return indexes;
+  function getSnakePositions() {
+    const positions = [];
+    for (let i = 0; i < state.length; i++) {
+      positions.push(mod(state.headPos - i, state.path.length));
+    }
+    return positions;
   }
 
-  function isSnakeIndex(idx) {
-    const tail = Math.max(0, state.headIndex - state.length + 1);
-    return idx <= state.headIndex && idx >= tail;
+  function isSnakePosition(pos) {
+    return getSnakePositions().includes(mod(pos, state.path.length));
   }
 
   function spawnApple() {
-    if (state.path.length < 80) return;
+    const available = [];
 
-    const remaining = state.path.length - state.headIndex - 30;
-    if (remaining < 40) {
-      resetGame(true);
-      return;
+    for (let i = 0; i < state.path.length; i++) {
+      if (!isSnakePosition(i)) available.push(i);
     }
 
-    if (state.safeSpawn) {
-      const minAhead = 12;
-      const maxAhead = clamp(28 + state.level * 4, minAhead + 5, 95);
-      let target = state.headIndex + randInt(minAhead, maxAhead);
-      target = clamp(target, state.headIndex + minAhead, state.path.length - 10);
+    if (available.length <= 1) {
+      // Full map challenge completed, reset but keep accumulated score visible.
+      state.length = 4;
+      state.headPos = 8;
+      state.level += 1;
+      state.roundFlash = 1;
+      return spawnApple();
+    }
 
-      if (isSnakeIndex(target)) target += state.length + 5;
-      if (target >= state.path.length - 5) {
-        resetGame(true);
-        return;
-      }
-      state.appleIndex = target;
+    if (state.randomApple) {
+      state.applePos = available[randInt(0, available.length - 1)];
     } else {
-      let target = randInt(state.headIndex + 8, state.path.length - 10);
-      if (isSnakeIndex(target)) target = state.headIndex + 20;
-      state.appleIndex = clamp(target, state.headIndex + 8, state.path.length - 10);
+      // Mode semi-terkontrol: spawn beberapa langkah di depan.
+      const ahead = randInt(5, 20);
+      let target = mod(state.headPos + ahead, state.path.length);
+      let tries = 0;
+      while (isSnakePosition(target) && tries < 80) {
+        target = mod(target + 1, state.path.length);
+        tries++;
+      }
+      state.applePos = target;
     }
   }
 
   function eatApple() {
     state.score += 1;
-    state.length += 2;
-    state.level = 1 + Math.floor(state.score / 5);
+    state.length = clamp(state.length + 1, 4, state.path.length - 1);
+    state.level = 1 + Math.floor(state.score / 6);
     state.eatenPulse = 1;
 
-    spawnParticles(cellToPixel(state.path[state.appleIndex]), THEMES[state.theme].apple);
+    spawnParticles(cellToPixel(state.path[state.applePos]), THEMES[state.theme].apple);
     spawnApple();
   }
 
   function moveSnake(now) {
-    const speed = clamp(state.baseSpeed + (state.level - 1) * 0.45, 4, 22);
+    const speed = clamp(state.baseSpeed + (state.level - 1) * 0.35, 2, 16);
     state.moveEvery = 1000 / speed;
 
     if (state.paused) return;
     if (now - state.lastMove < state.moveEvery) return;
 
     state.lastMove = now;
-    state.headIndex += 1;
+    state.headPos = mod(state.headPos + 1, state.path.length);
 
-    if (state.headIndex >= state.path.length - 12) {
-      resetGame(true);
-      return;
-    }
-
-    if (state.headIndex === state.appleIndex) {
+    if (state.headPos === state.applePos) {
       eatApple();
     }
   }
 
   function spawnParticles(pos, color) {
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 24; i++) {
       state.particles.push({
         x: pos.x,
         y: pos.y,
-        vx: Math.cos((Math.PI * 2 * i) / 28) * randInt(2, 8),
-        vy: Math.sin((Math.PI * 2 * i) / 28) * randInt(2, 8),
-        life: randInt(26, 48),
-        maxLife: 48,
+        vx: Math.cos((Math.PI * 2 * i) / 24) * randInt(3, 10),
+        vy: Math.sin((Math.PI * 2 * i) / 24) * randInt(3, 10),
+        life: randInt(24, 44),
+        maxLife: 44,
         color,
-        size: randInt(3, 7)
+        size: randInt(4, 9)
       });
     }
   }
@@ -374,48 +313,42 @@
     for (const p of state.particles) {
       p.x += p.vx;
       p.y += p.vy;
-      p.vx *= 0.94;
-      p.vy *= 0.94;
+      p.vx *= 0.92;
+      p.vy *= 0.92;
       p.life -= 1;
     }
     state.particles = state.particles.filter(p => p.life > 0);
   }
-
-  // -------------------------
-  // Drawing
-  // -------------------------
 
   function drawBackground(t) {
     const th = THEMES[state.theme];
 
     const g = ctx.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, th.bg);
-    g.addColorStop(0.45, "#081326");
+    g.addColorStop(0.5, "#081326");
     g.addColorStop(1, "#030816");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
-    // Soft moving blobs
     for (let i = 0; i < 5; i++) {
-      const x = W * (0.16 + i * 0.18) + Math.sin(t / 1400 + i) * 28;
-      const y = H * (0.10 + (i % 3) * 0.25) + Math.cos(t / 1600 + i) * 22;
-      const rg = ctx.createRadialGradient(x, y, 0, x, y, 160);
-      rg.addColorStop(0, hexToRgba(i % 2 ? th.accent : th.accent2, 0.12));
+      const x = W * (0.14 + i * 0.19) + Math.sin(t / 1400 + i) * 28;
+      const y = H * (0.10 + (i % 3) * 0.27) + Math.cos(t / 1600 + i) * 22;
+      const rg = ctx.createRadialGradient(x, y, 0, x, y, 170);
+      rg.addColorStop(0, hexToRgba(i % 2 ? th.accent : th.accent2, 0.13));
       rg.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = rg;
       ctx.beginPath();
-      ctx.arc(x, y, 180, 0, Math.PI * 2);
+      ctx.arc(x, y, 190, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Contour-ish lines
     ctx.save();
     ctx.globalAlpha = 0.12;
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 2;
-    for (let k = 0; k < 10; k++) {
+    for (let k = 0; k < 9; k++) {
       ctx.beginPath();
-      const cy = 90 + k * 125 + Math.sin(t / 1900 + k) * 14;
+      const cy = 90 + k * 135 + Math.sin(t / 1900 + k) * 14;
       for (let x = -80; x <= W + 80; x += 18) {
         const y = cy + Math.sin((x + k * 40) / 70) * 22 + Math.sin((x + t / 40) / 130) * 16;
         if (x === -80) ctx.moveTo(x, y);
@@ -426,7 +359,7 @@
     ctx.restore();
   }
 
-  function drawHud(t) {
+  function drawHud() {
     const th = THEMES[state.theme];
 
     ctx.save();
@@ -436,34 +369,25 @@
     ctx.textAlign = "left";
     ctx.fillText("AUTO SNAKE", 42, 78);
 
-    ctx.font = "800 22px system-ui, Segoe UI, sans-serif";
+    ctx.font = "900 22px system-ui, Segoe UI, sans-serif";
     ctx.fillStyle = th.accent;
-    ctx.fillText("LIVE GENERATOR • 9:16", 46, 112);
+    ctx.fillText("8x8 RANDOM APPLE", 46, 112);
 
-    const pillY = 132;
-    drawPill(42, pillY, 188, 38, `SCORE ${String(state.score).padStart(3, "0")}`, th.accent);
-    drawPill(248, pillY, 132, 38, `LVL ${String(state.level).padStart(2, "0")}`, th.accent2);
-    drawPill(398, pillY, 280, 38, `PRESET ${presetNumber(state.preset)} • ${PRESETS[state.preset]}`, th.apple);
+    drawPill(42, 138, 150, 38, `SCORE ${String(state.score).padStart(3, "0")}`, th.accent);
+    drawPill(206, 138, 118, 38, `LVL ${String(state.level).padStart(2, "0")}`, th.accent2);
+    drawPill(338, 138, 340, 38, `PRESET ${presetNumber(state.preset)} • ${PRESETS[state.preset]}`, th.apple);
 
-    // hearts
     ctx.font = "30px serif";
     ctx.textAlign = "right";
-    ctx.fillText("❤️ ❤️ ❤️", 676, 80);
-
-    // Progress bar
-    const progress = clamp(state.headIndex / (state.path.length - 1), 0, 1);
-    ctx.fillStyle = "rgba(255,255,255,0.10)";
-    roundRect(ctx, 42, 122, 636, 6, 10);
-    ctx.fillStyle = th.accent;
-    roundRect(ctx, 42, 122, 636 * progress, 6, 10);
+    ctx.fillText("❤️ ❤️ ❤️", 676, 78);
 
     ctx.restore();
   }
 
   function drawPill(x, y, w, h, text, color) {
     ctx.save();
-    ctx.fillStyle = hexToRgba(color, 0.16);
-    ctx.strokeStyle = hexToRgba(color, 0.45);
+    ctx.fillStyle = hexToRgba(color, 0.15);
+    ctx.strokeStyle = hexToRgba(color, 0.46);
     ctx.lineWidth = 1.5;
     roundRect(ctx, x, y, w, h, 14, true, true);
     ctx.fillStyle = "#ffffff";
@@ -486,50 +410,54 @@
     ctx.strokeStyle = "rgba(255,255,255,0.14)";
     ctx.lineWidth = 2;
 
-    roundRect(ctx, BOARD.x - 12, BOARD.y - 12, BOARD.w + 24, BOARD.h + 24, 26, true, true);
+    roundRect(ctx, BOARD.x - 16, BOARD.y - 16, BOARD.w + 32, BOARD.h + 32, 28, true, true);
 
-    // grid cells
     for (let y = 0; y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
         const px = BOARD.x + x * BOARD.cell;
         const py = BOARD.y + y * BOARD.cell;
-        ctx.fillStyle = (x + y) % 2 === 0 ? "rgba(255,255,255,0.045)" : "rgba(255,255,255,0.025)";
-        roundRect(ctx, px + BOARD.gap, py + BOARD.gap, BOARD.cell - BOARD.gap * 2, BOARD.cell - BOARD.gap * 2, 5);
+        ctx.fillStyle = (x + y) % 2 === 0 ? "rgba(255,255,255,0.060)" : "rgba(255,255,255,0.035)";
+        roundRect(ctx, px + BOARD.gap, py + BOARD.gap, BOARD.cell - BOARD.gap * 2, BOARD.cell - BOARD.gap * 2, 12);
       }
     }
 
     if (state.showPath) drawPresetPath();
 
-    // Board shine
     const shine = ctx.createLinearGradient(BOARD.x, BOARD.y, BOARD.x + BOARD.w, BOARD.y + BOARD.h);
     shine.addColorStop(0, "rgba(255,255,255,0.08)");
-    shine.addColorStop(0.45, "rgba(255,255,255,0)");
+    shine.addColorStop(0.5, "rgba(255,255,255,0)");
     shine.addColorStop(1, "rgba(255,255,255,0.06)");
     ctx.fillStyle = shine;
-    roundRect(ctx, BOARD.x - 12, BOARD.y - 12, BOARD.w + 24, BOARD.h + 24, 26);
+    roundRect(ctx, BOARD.x - 16, BOARD.y - 16, BOARD.w + 32, BOARD.h + 32, 28);
 
     ctx.restore();
   }
 
   function drawPresetPath() {
     const th = THEMES[state.theme];
+
     ctx.save();
-    ctx.globalAlpha = 0.24;
+    ctx.globalAlpha = 0.28;
     ctx.strokeStyle = th.accent;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    for (let i = Math.max(0, state.headIndex - 2); i < Math.min(state.path.length, state.headIndex + 150); i++) {
+
+    for (let i = 0; i < state.path.length; i++) {
       const p = cellToPixel(state.path[i]);
-      if (i === Math.max(0, state.headIndex - 2)) ctx.moveTo(p.x, p.y);
+      if (i === 0) ctx.moveTo(p.x, p.y);
       else ctx.lineTo(p.x, p.y);
     }
+
+    // Close cycle visually
+    const first = cellToPixel(state.path[0]);
+    ctx.lineTo(first.x, first.y);
     ctx.stroke();
     ctx.restore();
   }
 
   function drawApple(t) {
     const th = THEMES[state.theme];
-    const appleCell = state.path[state.appleIndex];
+    const appleCell = state.path[state.applePos];
     if (!appleCell) return;
 
     const pos = cellToPixel(appleCell);
@@ -537,95 +465,99 @@
 
     ctx.save();
     ctx.shadowColor = th.apple;
-    ctx.shadowBlur = 26;
+    ctx.shadowBlur = 32;
 
-    const rg = ctx.createRadialGradient(pos.x - 4, pos.y - 6, 2, pos.x, pos.y, 17 * pulse);
+    const rg = ctx.createRadialGradient(pos.x - 8, pos.y - 9, 3, pos.x, pos.y, 30 * pulse);
     rg.addColorStop(0, th.apple2);
     rg.addColorStop(0.45, th.apple);
     rg.addColorStop(1, "#7f1230");
 
     ctx.fillStyle = rg;
     ctx.beginPath();
-    ctx.arc(pos.x, pos.y, 11 * pulse, 0, Math.PI * 2);
+    ctx.arc(pos.x, pos.y, 21 * pulse, 0, Math.PI * 2);
     ctx.fill();
 
-    // stem
     ctx.shadowBlur = 0;
     ctx.strokeStyle = "#8b5a2b";
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(pos.x + 2, pos.y - 10);
-    ctx.quadraticCurveTo(pos.x + 5, pos.y - 18, pos.x + 11, pos.y - 20);
+    ctx.moveTo(pos.x + 4, pos.y - 18);
+    ctx.quadraticCurveTo(pos.x + 8, pos.y - 31, pos.x + 22, pos.y - 32);
     ctx.stroke();
 
-    // mini target ring
-    ctx.globalAlpha = 0.35;
+    ctx.globalAlpha = 0.36;
     ctx.strokeStyle = th.apple2;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(pos.x, pos.y, 19 + Math.sin(t / 150) * 4, 0, Math.PI * 2);
+    ctx.arc(pos.x, pos.y, 34 + Math.sin(t / 150) * 6, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.restore();
   }
 
-  function drawSnake(t) {
+  function drawSnake() {
     const th = THEMES[state.theme];
-    const indexes = getSnakeIndexes();
+    const positions = getSnakePositions();
 
-    // draw tail first
-    for (let i = indexes.length - 1; i >= 0; i--) {
-      const idx = indexes[i];
-      const cell = state.path[idx];
+    for (let i = positions.length - 1; i >= 0; i--) {
+      const posIndex = positions[i];
+      const cell = state.path[posIndex];
       if (!cell) continue;
 
       const pos = cellToPixel(cell);
-      const age = i / Math.max(1, indexes.length - 1);
-      const size = lerp(17, 22, age);
-      const alpha = lerp(0.72, 1, age);
+      const age = 1 - i / Math.max(1, positions.length - 1);
+      const size = 46 + age * 10;
 
       ctx.save();
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = 0.82 + age * 0.18;
       ctx.shadowColor = th.snake;
-      ctx.shadowBlur = age > 0.85 ? 20 : 8;
+      ctx.shadowBlur = age > 0.85 ? 28 : 12;
 
-      const grad = ctx.createLinearGradient(pos.x - 12, pos.y - 12, pos.x + 12, pos.y + 12);
+      const grad = ctx.createLinearGradient(pos.x - 24, pos.y - 24, pos.x + 24, pos.y + 24);
       grad.addColorStop(0, th.snake2);
       grad.addColorStop(1, th.snake);
       ctx.fillStyle = grad;
 
-      roundRect(ctx, pos.x - size / 2, pos.y - size / 2, size, size, 7);
+      roundRect(ctx, pos.x - size / 2, pos.y - size / 2, size, size, 16);
       ctx.restore();
     }
 
-    // draw head details
-    const head = state.path[state.headIndex];
-    const next = state.path[Math.min(state.headIndex + 1, state.path.length - 1)];
-    if (!head) return;
+    drawSnakeHeadDetails();
+  }
+
+  function drawSnakeHeadDetails() {
+    const head = state.path[state.headPos];
+    const next = state.path[mod(state.headPos + 1, state.path.length)];
+    if (!head || !next) return;
+
+    const th = THEMES[state.theme];
     const hp = cellToPixel(head);
-    const np = next ? cellToPixel(next) : { x: hp.x + 1, y: hp.y };
+    const np = cellToPixel(next);
+
     const dx = Math.sign(np.x - hp.x);
     const dy = Math.sign(np.y - hp.y);
 
+    // Avoid weird eye placement on cycle closing step.
+    const dirX = Math.abs(np.x - hp.x) > BOARD.cell * 3 ? 0 : dx;
+    const dirY = Math.abs(np.y - hp.y) > BOARD.cell * 3 ? 0 : dy;
+
     ctx.save();
+
     ctx.shadowColor = th.head;
-    ctx.shadowBlur = 30;
+    ctx.shadowBlur = 38;
+    ctx.strokeStyle = th.head;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(hp.x - 28, hp.y - 28, 56, 56);
 
-    const headGrad = ctx.createRadialGradient(hp.x - 5, hp.y - 6, 2, hp.x, hp.y, 18);
-    headGrad.addColorStop(0, th.head);
-    headGrad.addColorStop(0.45, th.snake2);
-    headGrad.addColorStop(1, th.snake);
-    ctx.fillStyle = headGrad;
-    roundRect(ctx, hp.x - 15, hp.y - 15, 30, 30, 10);
-
-    // eyes direction
     ctx.shadowBlur = 0;
     ctx.fillStyle = "#06111f";
-    const exOffsetX = dy !== 0 ? 6 : dx * 7;
-    const exOffsetY = dx !== 0 ? 6 : dy * 7;
+
+    const exOffsetX = dirY !== 0 ? 12 : dirX * 17;
+    const exOffsetY = dirX !== 0 ? 12 : dirY * 17;
+
     ctx.beginPath();
-    ctx.arc(hp.x + exOffsetX - dy * 4, hp.y + exOffsetY - dx * 4, 3.2, 0, Math.PI * 2);
-    ctx.arc(hp.x + exOffsetX + dy * 4, hp.y + exOffsetY + dx * 4, 3.2, 0, Math.PI * 2);
+    ctx.arc(hp.x + exOffsetX - dirY * 9, hp.y + exOffsetY - dirX * 9, 5, 0, Math.PI * 2);
+    ctx.arc(hp.x + exOffsetX + dirY * 9, hp.y + exOffsetY + dirX * 9, 5, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -644,27 +576,44 @@
     ctx.restore();
   }
 
-  function drawFooter(t) {
+  function drawFooter() {
     const th = THEMES[state.theme];
 
     ctx.save();
 
-    const boxY = 1202;
-    ctx.fillStyle = "rgba(0,0,0,0.30)";
+    ctx.fillStyle = "rgba(0,0,0,0.34)";
     ctx.strokeStyle = hexToRgba(th.accent, 0.35);
-    ctx.lineWidth = 1.5;
-    roundRect(ctx, 42, boxY, 636, 54, 18, true, true);
+    ctx.lineWidth = 2;
+    roundRect(ctx, 42, 930, 636, 250, 26, true, true);
 
-    ctx.font = "800 18px system-ui, Segoe UI, sans-serif";
+    ctx.font = "900 38px system-ui, Segoe UI, sans-serif";
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.fillText("RANDOM APPLE CHALLENGE", W / 2, 990);
+
+    ctx.font = "800 24px system-ui, Segoe UI, sans-serif";
     ctx.fillStyle = th.accent;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText("AUTO PLAY MODE", 66, boxY + 27);
+    ctx.fillText("COMMENT 1–5 UNTUK GANTI JALUR", W / 2, 1035);
 
-    ctx.font = "700 16px system-ui, Segoe UI, sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,0.88)";
-    ctx.textAlign = "right";
-    ctx.fillText("1–5 Preset Path • No Crash Route", 654, boxY + 27);
+    ctx.font = "700 21px system-ui, Segoe UI, sans-serif";
+    ctx.fillStyle = "rgba(255,255,255,0.86)";
+    ctx.fillText("Target: full map tanpa nabrak", W / 2, 1080);
+    ctx.fillText("Setiap 6 apple = level dan speed naik", W / 2, 1116);
+
+    const badges = ["8x8", "RANDOM", "NO CRASH", "LIVE LOOP"];
+    let x = 78;
+    for (const b of badges) {
+      ctx.fillStyle = hexToRgba(th.accent, 0.12);
+      ctx.strokeStyle = hexToRgba(th.accent, 0.45);
+      roundRect(ctx, x, 1142, 128, 38, 14, true, true);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "800 15px system-ui, Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(b, x + 64, 1161);
+      x += 150;
+    }
 
     if (state.paused) {
       ctx.fillStyle = "rgba(0,0,0,0.62)";
@@ -682,37 +631,27 @@
       ctx.fillStyle = th.accent;
       ctx.font = "900 42px system-ui, Segoe UI, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("NEW ROUTE LOADED", W / 2, 1160);
+      ctx.fillText("NEW 8x8 ROUTE", W / 2, 1240);
       ctx.globalAlpha = 1;
     }
 
     ctx.restore();
   }
 
-  function drawDebugSafeZone() {
-    // Empty by default. Can be used if you want to mark TikTok UI-safe zones later.
-  }
-
   function render(t) {
-    const th = THEMES[state.theme];
-
     drawBackground(t);
-    drawHud(t);
+    drawHud();
     drawBoard(t);
     drawApple(t);
-    drawSnake(t);
+    drawSnake();
     drawParticles();
-    drawFooter(t);
-    drawDebugSafeZone();
+    drawFooter();
 
-    // Decay pulses
     state.eatenPulse *= 0.86;
     state.roundFlash *= 0.90;
-    state.pathSwitchPulse *= 0.88;
   }
 
   function loop(now) {
-    state.tick += 1;
     moveSnake(now);
     updateParticles();
     render(now);
@@ -720,7 +659,7 @@
   }
 
   function presetNumber(preset) {
-    return { row: 1, column: 2, spiralIn: 3, spiralOut: 4, wave: 5 }[preset] || 1;
+    return { cycle: 1, reverse: 2, mirrorX: 3, mirrorY: 4, shifted: 5 }[preset] || 1;
   }
 
   function hexToRgba(hex, alpha) {
@@ -731,10 +670,6 @@
     const b = bigint & 255;
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
-
-  // -------------------------
-  // UI bindings
-  // -------------------------
 
   function bindUI() {
     document.querySelectorAll("[data-preset]").forEach(btn => {
@@ -755,8 +690,8 @@
       state.showPath = e.target.checked;
     });
 
-    document.getElementById("safeSpawn").addEventListener("change", (e) => {
-      state.safeSpawn = e.target.checked;
+    document.getElementById("randomApple").addEventListener("change", (e) => {
+      state.randomApple = e.target.checked;
       spawnApple();
     });
 
@@ -775,6 +710,7 @@
       }
 
       if (key === "r") resetGame(false);
+
       if (key === "h") {
         const panel = document.getElementById("panel");
         panel.classList.toggle("hidden");
@@ -782,31 +718,29 @@
           ? "minmax(340px, 720px)"
           : "minmax(340px, 720px) 360px";
       }
+
       if (key === "f") {
         if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
         else document.exitFullscreen().catch(() => {});
       }
 
-      if (key === "1") changePreset("row");
-      if (key === "2") changePreset("column");
-      if (key === "3") changePreset("spiralIn");
-      if (key === "4") changePreset("spiralOut");
-      if (key === "5") changePreset("wave");
+      if (key === "1") changePreset("cycle");
+      if (key === "2") changePreset("reverse");
+      if (key === "3") changePreset("mirrorX");
+      if (key === "4") changePreset("mirrorY");
+      if (key === "5") changePreset("shifted");
 
       if (key === "=" || key === "+") {
-        state.baseSpeed = clamp(state.baseSpeed + 1, 4, 18);
+        state.baseSpeed = clamp(state.baseSpeed + 1, 2, 12);
         document.getElementById("speedRange").value = state.baseSpeed;
       }
+
       if (key === "-" || key === "_") {
-        state.baseSpeed = clamp(state.baseSpeed - 1, 4, 18);
+        state.baseSpeed = clamp(state.baseSpeed - 1, 2, 12);
         document.getElementById("speedRange").value = state.baseSpeed;
       }
     });
   }
-
-  // -------------------------
-  // Start
-  // -------------------------
 
   bindUI();
   resetGame(false);

@@ -1,25 +1,24 @@
-# Auto Snake Live Generator
+# Auto Snake 8x8 Random Apple
 
-Game ular otomatis untuk konten TikTok Live / Reels / OBS.
+Versi revisi dari Auto Snake:
+- Grid 8x8, tidak terlalu lebar/panjang
+- Apple spawn random di cell kosong
+- Snake tetap auto-play dan aman karena mengikuti Hamiltonian cycle
+- Cocok untuk TikTok Live Studio, OBS, TikTok post, dan YouTube Shorts
 
-## Cara pakai cepat
+## Cara pakai
 
-1. Extract ZIP ini.
+1. Extract ZIP.
 2. Buka `index.html` di browser.
-3. Tekan `H` untuk menyembunyikan panel kontrol.
-4. Tekan `F` untuk fullscreen.
-5. Tangkap browser/window ini di TikTok Live Studio atau OBS.
+3. Tekan H untuk menyembunyikan panel.
+4. Tekan F untuk fullscreen.
+5. Capture browser/window di TikTok Live Studio.
 
 ## Shortcut
 
-- `1` sampai `5`: ganti preset jalur ular
-- `Space`: pause/play
-- `R`: reset
-- `H`: hide/show panel
-- `F`: fullscreen
-- `+` / `-`: ubah speed
-
-## Catatan
-
-Versi ini belum membaca komentar TikTok secara real-time.
-Fokus awalnya: game otomatis yang aman, satisfying, dan bisa dipakai untuk rekaman Reels/TikTok atau live screen capture.
+- 1-5: ganti preset jalur
+- Space: pause/play
+- R: reset
+- H: hide/show panel
+- F: fullscreen
+- + / -: speed
